@@ -1,0 +1,385 @@
+:root {
+  --bg: #eef0f2;
+  --surface: #ffffff;
+  --ink: #1f2328;
+  --muted: #5f6670;
+  --line: #c9ced4;
+  --accent: #16a34a;
+  --danger: #b91c1c;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: #f5f6f7;
+  border-color: #9aa1a9;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+button:disabled {
+  color: #9aa1a9;
+  cursor: default;
+}
+button.active {
+  background: #dcfce7;
+  border-color: var(--accent);
+  font-weight: 600;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 600px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.toolbar .group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.toolbar .group + .group {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+
+.unit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+}
+.unit-row label {
+  font-weight: 600;
+}
+.unit-row output {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.unit-row input {
+  width: 320px;
+  max-width: 50vw;
+  accent-color: var(--accent);
+}
+
+.api-error {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  color: var(--danger);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+}
+
+.panels {
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  padding: 0 12px;
+  min-height: 0;
+}
+.panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.graph-canvas {
+  flex: 1;
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  touch-action: none;
+}
+.graph-canvas.pan {
+  cursor: grab;
+}
+
+.info {
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px 0;
+  height: 150px;
+}
+.info fieldset {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 8px 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: auto;
+}
+.info legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 4px;
+}
+.info pre {
+  margin: 0;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.status {
+  padding: 6px 12px;
+  margin-top: 8px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  min-height: 32px;
+}
+
+/* floating windows stand in for Tk Toplevels */
+.window {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid #9aa1a9;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  overflow: hidden;
+}
+.window-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 12px;
+  background: #e5e7ea;
+  border-bottom: 1px solid var(--line);
+  cursor: move;
+  user-select: none;
+}
+.window-title h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.window-title .close {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 8px;
+}
+.window-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.udg-canvas {
+  border: none;
+}
+
+.forbid {
+  flex: 1;
+  display: flex;
+  gap: 16px;
+  padding: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+.forbid-left {
+  width: 290px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.forbid-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.forbid h3 {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.forbid hr {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 6px 0;
+}
+.forbid .row {
+  display: flex;
+  gap: 6px;
+}
+.forbid .muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.forbid .summary {
+  margin: 0;
+}
+
+.listbox {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 140px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+}
+.listbox.grow {
+  flex: 1;
+  height: auto;
+  min-height: 120px;
+}
+.listbox button {
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  padding: 3px 8px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.listbox [aria-selected='true'] button {
+  background: #dcfce7;
+}
+.preview {
+  width: 270px;
+  height: 190px;
+  border: 1px solid var(--line);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.25);
+}
+.dialog {
+  width: min(400px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--surface);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+}
+.dialog h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.dialog h2.tone-warning {
+  color: #a16207;
+}
+.dialog h2.tone-error {
+  color: var(--danger);
+}
+.dialog-text {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  white-space: pre-wrap;
+}
+.dialog input {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.dialog-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .panels,
+  .info {
+    flex-direction: column;
+  }
+  .info {
+    height: auto;
+  }
+  .info fieldset {
+    max-height: 120px;
+  }
+  .graph-canvas {
+    min-height: 320px;
+  }
+  .forbid {
+    flex-direction: column;
+  }
+}
