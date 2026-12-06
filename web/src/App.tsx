@@ -28,6 +28,40 @@ type Ask = {
   integer: (title: string, text: string, min: number, max: number) => Promise<number | null>
 }
 
+function parseGraphFile(data: unknown) {
+  if (!data || typeof data !== 'object' || (data as { version?: unknown }).version !== 1)
+    throw new Error('Not a graph file written by this editor.')
+  const file = data as { nodes?: unknown; edges?: unknown; unit_length?: unknown; next_node?: unknown }
+  if (!Array.isArray(file.nodes) || !Array.isArray(file.edges)) throw new Error('The graph file is missing nodes or edges.')
+  const positions = new Map<number, Point>()
+  for (const raw of file.nodes) {
+    const node = raw as { id?: unknown; x?: unknown; y?: unknown }
+    if (!Number.isInteger(node.id) || (node.id as number) < 0 || positions.has(node.id as number))
+      throw new Error('The graph file contains an invalid or duplicate vertex.')
+    const x = Number(node.x), y = Number(node.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('The graph file contains an invalid vertex position.')
+    positions.set(node.id as number, [x, y])
+  }
+  const edges = new Set<string>()
+  for (const raw of file.edges) {
+    if (!Array.isArray(raw) || raw.length !== 2) throw new Error('The graph file contains an invalid edge.')
+    const [u, v] = raw as [number, number]
+    if (!positions.has(u) || !positions.has(v) || u === v) throw new Error('An edge uses an unknown vertex or is a loop.')
+    edges.add(u < v ? `${u},${v}` : `${v},${u}`)
+  }
+  const unit = Number(file.unit_length)
+  const unit_length = Number.isFinite(unit) && unit >= 0 && unit <= 500 ? unit : 100
+  const next = Number(file.next_node)
+  const next_node = Math.max(Number.isInteger(next) && next >= 0 ? next : 0, ...[...positions.keys()].map((v) => v + 1))
+  return {
+    nodes: [...positions.keys()].sort((a, b) => a - b),
+    edges: [...edges].map((edge) => edge.split(',').map(Number) as [number, number]),
+    positions: [...positions].map(([id, [x, y]]) => ({ id, x, y })),
+    unit_length,
+    next_node,
+  }
+}
+
 export default function App() {
   const ed = useRef(new EditorState()).current
   const [version, rerender] = useReducer((x: number) => x + 1, 0)
@@ -38,6 +72,7 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState<number | null>(null)
   const [selectedMatch, setSelectedMatch] = useState<number | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const forbiddenInput = useRef<HTMLInputElement>(null)
 
   const push = useCallback((req: DialogRequest) => setDialogs((d) => [...d, req]), [])
   const ask: Ask = {
@@ -188,7 +223,7 @@ export default function App() {
       rerender()
       let result
       try {
-        result = await api.forbiddenCheck(ed.graphBody())
+        result = await api.forbiddenCheck(ed.graphBody(), items)
       } catch (e) {
         ed.status = 'Forbidden graphs: check failed'
         rerender()
@@ -265,6 +300,41 @@ export default function App() {
       setSelectedItem(null)
     })
 
+  const exportForbidden = () => {
+    const data = { version: 1, forbidden: items }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'forbidden-graphs.json'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const importForbiddenFile = (file: File) =>
+    run(async () => {
+      try {
+        const data = JSON.parse(await file.text())
+        if (data?.version !== 1 || !Array.isArray(data.forbidden)) throw new Error('Not a forbidden graph list exported by this editor.')
+        const imported = data.forbidden.map((item: ForbiddenItem) => {
+          if (typeof item.name !== 'string' || !Number.isInteger(item.n) || item.n < 1 || !Array.isArray(item.edges))
+            throw new Error('The file contains an invalid forbidden graph.')
+          const edges = item.edges.map(([u, v]) => {
+            if (!Number.isInteger(u) || !Number.isInteger(v) || u < 0 || v < 0 || u >= item.n || v >= item.n || u === v)
+              throw new Error('The file contains an invalid edge.')
+            return [Math.min(u, v), Math.max(u, v)] as [number, number]
+          })
+          return { name: item.name, n: item.n, edges }
+        })
+        if (!(await ask.confirm('Import forbidden graphs', `Replace this browser's ${items.length} saved graph(s) with ${imported.length} graph(s) from the file?`))) return
+        const saved = await api.forbiddenImport(imported)
+        setItems(saved.items)
+        setSelectedItem(null)
+        ed.status = `Loaded ${saved.items.length} forbidden graph(s) from file`
+      } catch (e) {
+        await ask.message('Could not import list', (e as Error).message, 'error')
+      }
+    })
+
   const selectMatch = (i: number) => {
     const m = ed.matches[i]
     if (!m) return
@@ -294,8 +364,14 @@ export default function App() {
   const saveGraph = () =>
     run(async () => {
       if (ed.G.numberOfNodes() === 0) return void (ed.status = 'Save graph: the graph is empty, nothing to save')
-      const nodes = [...ed.positions].map(([id, [x, y]]) => ({ id, x, y }))
-      const data = await api.serialize(nodes, ed.G.edges(), ed.unitLength, ed.nextNode)
+      const nodes = [...ed.positions].map(([id, [x, y]]) => ({ id, x, y })).sort((a, b) => a.id - b.id)
+      const data = {
+        version: 1,
+        next_node: ed.nextNode,
+        unit_length: ed.unitLength,
+        nodes,
+        edges: ed.G.edges().map(([u, v]) => [Math.min(u, v), Math.max(u, v)]),
+      }
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }))
       const a = document.createElement('a')
       a.href = url
@@ -309,7 +385,7 @@ export default function App() {
     run(async () => {
       let parsed
       try {
-        parsed = await api.parse(JSON.parse(await file.text()))
+        parsed = parseGraphFile(JSON.parse(await file.text()))
       } catch (e) {
         ed.status = 'Load graph: failed'
         rerender()
@@ -324,6 +400,7 @@ export default function App() {
         order.map((v) => pos.get(v)!),
         'Loaded',
       )
+      ed.unitLength = parsed.unit_length
     })
 
   // ------------------------------------------------ Generators / complement
@@ -385,6 +462,17 @@ export default function App() {
           if (f) loadGraphFile(f)
         }}
       />
+      <input
+        ref={forbiddenInput}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) importForbiddenFile(f)
+        }}
+      />
       <UnitSlider
         value={ed.unitLength}
         onChange={(v) => {
@@ -438,6 +526,8 @@ export default function App() {
           onAddSelected={addForbiddenSelected}
           onRename={renameForbidden}
           onDelete={deleteForbidden}
+          onExport={exportForbidden}
+          onImport={() => forbiddenInput.current?.click()}
           onClearSelection={() => {
             ed.selVertices = new Set()
             rerender()
@@ -454,3 +544,4 @@ export default function App() {
     </div>
   )
 }
+
