@@ -16,6 +16,8 @@ type Props = {
   onAddSelected: () => void
   onRename: () => void
   onDelete: () => void
+  onExport: () => void
+  onImport: () => void
   onClearSelection: () => void
   onCheck: () => void
   onClearHighlight: () => void
@@ -69,6 +71,15 @@ export function ForbiddenWindow(p: Props) {
               Delete
             </button>
           </div>
+          <div className="row">
+            <button type="button" onClick={p.onExport} disabled={!items.length}>
+              Save list to file
+            </button>
+            <button type="button" onClick={p.onImport}>
+              Load list from file
+            </button>
+          </div>
+          <p className="muted">This list is saved only in this browser. Export it to use it in another browser or make a backup.</p>
           <hr />
           <h3>Add to the list</h3>
           <button type="button" onClick={p.onAddWhole}>
@@ -116,3 +127,4 @@ export function ForbiddenWindow(p: Props) {
     </FloatingWindow>
   )
 }
+
