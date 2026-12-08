@@ -133,7 +133,7 @@ export default function App() {
       }
       if (items.length) {
         const matches = await api
-          .forbiddenCheck(ed.graphBody())
+          .forbiddenCheck(ed.graphBody(), items)
           .then((r) => r.matches)
           .catch(() => [])
         if (matches.length) {
