@@ -198,8 +198,27 @@ def forbidden_remove(_body, raw_index):
 
 def forbidden_check(body):
     nodes, edges = _graph_from_body(body)
-    with STORE_LOCK:
-        items = [dict(item) for item in STORE.items]
+    supplied_items = body.get("items")
+    if supplied_items is None:
+        with STORE_LOCK:
+            items = [dict(item) for item in STORE.items]
+    else:
+        if not isinstance(supplied_items, list):
+            raise ApiError(400, "items must be a list of forbidden graphs")
+        items = []
+        try:
+            for item in supplied_items:
+                n = int(item["n"])
+                if n < 1:
+                    raise ValueError("graph with no vertices")
+                graph_edges = sorted({(min(int(u), int(v)), max(int(u), int(v)))
+                                      for u, v in item["edges"]})
+                if any(u == v or u < 0 or v >= n for u, v in graph_edges):
+                    raise ValueError("bad edge")
+                items.append({"name": str(item["name"]), "n": n,
+                              "edges": graph_edges})
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ApiError(400, "invalid forbidden graph list: %s" % exc)
     matches, truncated = forbidden_graphs.check_all(_nx_graph(nodes, edges), items)
     return {"matches": [{"item": m["item"], "name": m["name"],
                          "vertices": sorted(m["vertices"])} for m in matches],
@@ -306,3 +325,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
