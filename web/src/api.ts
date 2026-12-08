@@ -1,5 +1,7 @@
 // Thin client for server.py. User-owned forbidden graphs stay in this browser.
 
+import shippedDefaults from './defaultForbiddenGraphs'
+
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
 export type IdPoint = { id: number; x: number; y: number }
@@ -44,6 +46,16 @@ function writeForbidden(items: ForbiddenItem[]) {
   }
 }
 
+function mergeLists(defaults: ForbiddenItem[], personal: ForbiddenItem[]) {
+  const result = [...defaults]
+  for (const item of personal) {
+    const key = JSON.stringify({ n: item.n, edges: item.edges })
+    if (!result.some((existing) => JSON.stringify({ n: existing.n, edges: existing.edges }) === key))
+      result.push(item)
+  }
+  return result
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -69,13 +81,15 @@ export const api = {
   forbiddenList: async (): Promise<StorePayload> => {
     const saved = localStorage.getItem(FORBIDDEN_STORAGE_KEY)
     if (saved !== null) return { items: readForbidden(), load_error: null }
-    // One-time best-effort migration from the old server-side JSON store.
-    let items: ForbiddenItem[] = []
+    // Seed every browser from the shipped defaults and preserve any personal
+    // graphs that were still available from the previous server-side store.
+    let personal: ForbiddenItem[] = []
     try {
-      items = (await call<StorePayload>('GET', '/forbidden')).items
+      personal = (await call<StorePayload>('GET', '/forbidden')).items
     } catch {
       // The old store may already be unavailable on a serverless deployment.
     }
+    const items = mergeLists(shippedDefaults.forbidden as unknown as ForbiddenItem[], personal)
     writeForbidden(items)
     return { items, load_error: null }
   },
