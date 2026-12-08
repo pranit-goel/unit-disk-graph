@@ -1,2 +1,4 @@
 networkx>=3.2
 fastapi>=0.117.1
+matplotlib>=3.8
+numpy>=1.26
