@@ -1,116 +1,111 @@
 """
-udg_bridge.py -- glue between a graph editor and the paper's classifier
-(udg_model_generator.py, "On the recognition of unit disk graphs and the
-Distance Geometry Problem with Ranges").
+udg_bridge.py -- adapt the SLSQP UDG search to the graph editor.
 
-The classifier is run unchanged as a subprocess: we feed it the prompts it
-expects on stdin and parse the "Coordinates (upscaled by S)" block it prints.
-Every answer is re-verified here in exact integer arithmetic before it is
-returned, so a parsing slip can never produce a wrong drawing.
-
-Public API
-----------
-make_udg_layout(nodes, edges, ...) -> (status, positions, message)
-    status    : "UDG" | "NOT_UDG" | "INCONCLUSIVE" | "TIMEOUT" | "ERROR"
-    positions : {node: (x, y)} in UNIT coordinates (two nodes are adjacent
-                iff their distance is <= 1), or None unless status == "UDG"
-
-fit_to_canvas(unit_positions, width, height, ...) -> (unit_px, {node: (px, py)})
-    Chooses an integer unit length in pixels and converts the layout so that
-    "distance <= unit_px" reproduces the graph exactly.
+The bridge invokes slsqp_udg.py through trigraph_runner.py, checks every
+returned coordinate pair against the graph, and keeps the existing API:
+make_udg_layout(nodes, edges, ...) -> (status, positions, message).
 """
 
 import math
-import os
 import re
-import subprocess
-import sys
+from fractions import Fraction
 
-CLASSIFIER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                          "udg_model_generator.py")
+import networkx as nx
+import trigraph_runner
 
-# Edges sit at distance <= 1 exactly (tangent disks). Shrinking by a hair
-# makes "<= unit" robust against floating point; non-edges are > 1 by a
-# relative margin of at least ~1e-12 for the granularities used here.
+def _layout_matches_graph(nodes, edges, positions):
+    """Check the exact UI rule: edge iff squared distance is at most 1."""
+    nodes = list(nodes)
+    if set(positions) != set(nodes):
+        return False
+    exact = {v: (Fraction(x), Fraction(y)) for v, (x, y) in positions.items()}
+    edge_set = {frozenset((u, v)) for u, v in edges if u != v}
+    for offset, u in enumerate(nodes):
+        for v in nodes[offset + 1:]:
+            dx = exact[u][0] - exact[v][0]
+            dy = exact[u][1] - exact[v][1]
+            if (dx * dx + dy * dy <= 1) != (frozenset((u, v)) in edge_set):
+                return False
+    return True
+
+# The SLSQP objective keeps edges below 1 and non-edges above 1 with a
+# margin; this tiny shrink protects the canvas conversion from float rounding.
 SHRINK = 1 - 1e-13
+
 
 
 # ---------------------------------------------------------------- one component
 
-def _run_classifier(m, edges, initial_k, levels, time_limit):
-    """m vertices labelled 1..m, edges as 1-based pairs.
-    Returns (status, int_coords {1..m: (x, y)} or None, scale, message)."""
-    lines = [str(m), "n"]                          # n, "Random instances?"
-    lines += ["%d,%d" % (a, b) for a, b in edges]  # edges
-    lines += ["",                                  # end of edge list
-              str(initial_k), str(levels), "n"]    # k, levels, no progress
-    stdin_text = "\n".join(lines) + "\n"
 
-    env = dict(os.environ)
-    env["PYTHONIOENCODING"] = "utf-8"
-    if time_limit is not None:
-        env["UDG_GLOBAL_SECONDS"] = str(time_limit)
-        env["UDG_YES_SECONDS"] = str(max(1.0, time_limit / (2.0 * max(1, levels))))
+def _run_slsqp(m, edges, time_limit):
+    """Run SLSQP for vertices 1..m; return unit coords and a UI status.
 
-    backstop = None if time_limit is None else 2 * time_limit + 30
+    SLSQP produces floating-point coordinates with unit radius. A timeout or
+    failed search is inconclusive: this optimizer does not prove non-UDG.
+    """
+    graph = nx.Graph()
+    graph.add_nodes_from(range(1, m + 1))
+    graph.add_edges_from(edges)
+
     try:
-        proc = subprocess.run([sys.executable, CLASSIFIER], input=stdin_text,
-                              capture_output=True, text=True, env=env,
-                              timeout=backstop)
-    except subprocess.TimeoutExpired:
-        return "TIMEOUT", None, None, "The classifier did not finish in time."
-    except OSError as e:
-        return "ERROR", None, None, "Could not start the classifier: %s" % e
+        verdict, _elapsed, output = trigraph_runner.run_trigraph(
+            graph, timeout=time_limit, program=trigraph_runner.OPTIMIZER)
+    except Exception as exc:
+        return "ERROR", None, None, "Could not run SLSQP: %s" % exc
 
-    out = proc.stdout
-    res = re.search(r"Result: (NOT UDG|UDG|INCONCLUSIVE)", out)
-    if not res:
-        tail = (proc.stderr or out).strip().splitlines()[-6:]
-        return "ERROR", None, None, "Classifier gave no result:\n" + "\n".join(tail)
-
-    verdict = res.group(1)
-
-    if verdict == "NOT UDG":
-        k = re.search(r"in the k=(\d+) granularity", out)
-        detail = (" (no trigraph realization exists at k=%s, eps=0.7/%s)"
-                  % (k.group(1), k.group(1))) if k else ""
-        return "NOT_UDG", None, None, "Not a unit disk graph" + detail
-
+    if verdict == "TIMEOUT":
+        return "TIMEOUT", None, None, "SLSQP did not finish in time."
     if verdict == "INCONCLUSIVE":
-        if "maximum allowed run time" in out:
-            return "TIMEOUT", None, None, "The classifier hit its time limit."
-        return ("INCONCLUSIVE", None, None,
-                "Inconclusive: a trigraph realization exists at the deepest "
-                "granularity tried, but no UDG model. Try more levels.")
+        return "INCONCLUSIVE", None, None, "SLSQP did not find a verified layout."
+    if verdict != "UDG":
+        # This optimizer does not emit NOT UDG. Keep defensive handling in
+        # case a different runner program is selected later.
+        return "ERROR", None, None, "Unexpected SLSQP result: %s" % verdict
 
-    # verdict == "UDG": parse the coordinates
-    head = re.search(r"Coordinates \(upscaled by (\d+)\):", out)
-    if not head:
-        return "ERROR", None, None, "UDG reported but no coordinates found."
-    scale = int(head.group(1))
-    section = out[head.end():].split("Adjacency types", 1)[0]
-    found = re.findall(r"^(\d+): \((-?\d+),(-?\d+)\)\s*$", section, re.M)
-    coords = {int(i): (int(x), int(y)) for i, x, y in found}
-    if scale <= 0 or sorted(coords) != list(range(1, m + 1)):
-        return "ERROR", None, None, "Could not parse the coordinates."
+    row = re.compile(
+        r"^(\d+)\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)"
+        r"\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*$")
+    coords = {}
+    for line in output.splitlines():
+        match = row.match(line.strip())
+        if not match:
+            continue
+        vertex_id = int(match.group(1))
+        if vertex_id in coords:
+            return "ERROR", None, None, "SLSQP returned duplicate vertex coordinates."
+        point = (float(match.group(2)), float(match.group(3)))
+        if not all(math.isfinite(value) for value in point):
+            return "ERROR", None, None, "SLSQP returned a non-finite coordinate."
+        coords[vertex_id] = point
 
-    # exact verification: adjacent  <=>  squared distance <= scale^2
-    edge_set = {frozenset(e) for e in edges}
-    s2 = scale * scale
+    if sorted(coords) != list(range(1, m + 1)):
+        return "ERROR", None, None, "Could not parse all SLSQP coordinates."
+
+    # Match slsqp_udg.check(): interpret each printed float as its exact
+    # binary rational value, then apply the UI's edge iff distance <= 1 rule.
+    exact = {v: (Fraction(x), Fraction(y)) for v, (x, y) in coords.items()}
+    edge_set = {frozenset(edge) for edge in edges}
     for i in range(1, m + 1):
         for j in range(i + 1, m + 1):
-            dx = coords[i][0] - coords[j][0]
-            dy = coords[i][1] - coords[j][1]
-            if ((dx * dx + dy * dy) <= s2) != (frozenset((i, j)) in edge_set):
+            dx = exact[i][0] - exact[j][0]
+            dy = exact[i][1] - exact[j][1]
+            is_edge = dx * dx + dy * dy <= 1
+            if is_edge != (frozenset((i, j)) in edge_set):
                 return ("ERROR", None, None,
-                        "Verification failed for pair (%d,%d); layout rejected." % (i, j))
-    return "UDG", coords, scale, "ok"
+                        "SLSQP layout failed UI verification for pair (%d,%d)." % (i, j))
 
+    return "UDG", coords, 1.0, "ok"
+
+
+
+def _run_classifier(m, edges, initial_k, levels, time_limit):
+    """Compatibility wrapper for callers that used the old bridge helper."""
+    return _run_slsqp(m, edges, time_limit)
 
 # ------------------------------------------------------------------ whole graph
 
 def make_udg_layout(nodes, edges, initial_k=1, levels=4, time_limit=120):
-    """Classify a graph with arbitrary (hashable, sortable) node ids."""
+    """Search for a layout; initial_k and levels stay for API compatibility."""
     nodes = list(nodes)
     adj = {v: set() for v in nodes}
     for u, v in edges:
@@ -118,7 +113,7 @@ def make_udg_layout(nodes, edges, initial_k=1, levels=4, time_limit=120):
             adj[u].add(v)
             adj[v].add(u)
 
-    # connected components (the classifier requires connected input)
+    # SLSQP accepts connected input; solve components separately.
     seen, comps = set(), []
     for v in sorted(nodes):
         if v in seen:
@@ -149,18 +144,20 @@ def make_udg_layout(nodes, edges, initial_k=1, levels=4, time_limit=120):
             local = {v: (coords[index[v]][0] / scale, coords[index[v]][1] / scale)
                      for v in comp}
 
-        # place components side by side, at least 2 units apart
+        # Place components apart without changing distances inside them.
         minx = min(p[0] for p in local.values())
         maxx = max(p[0] for p in local.values())
         for v, (x, y) in local.items():
             placed[v] = (x - minx + x_cursor, y)
         x_cursor += (maxx - minx) + 2.0
 
-    note = "UDG layout found"
+    if not _layout_matches_graph(nodes, edges, placed):
+        return "ERROR", None, "Placed SLSQP layout failed graph verification."
+
+    note = "SLSQP layout found"
     if len(comps) > 1:
         note += " (%d components laid out side by side)" % len(comps)
     return "UDG", placed, note
-
 
 # ---------------------------------------------------------------------- display
 

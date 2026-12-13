@@ -71,7 +71,7 @@ class GraphEditor:
     # "Make UDG" settings
     UDG_INITIAL_K = 1       # first granularity: eps = 0.7 / k
     UDG_LEVELS = 4          # k, 2k, 4k, 8k  (eps = 0.7, 0.35, 0.175, 0.0875)
-    UDG_TIME_LIMIT = 10     # seconds for one run
+    UDG_TIME_LIMIT = 120    # seconds for one run
 
     # "Random graph" settings
     RANDOM_EDGE_PROB = 0.5  # each pair of vertices is joined with this probability

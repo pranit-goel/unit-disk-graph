@@ -12,7 +12,7 @@ import { InfoBar, Toolbar, UnitSlider } from './components/Chrome'
 const FALLBACK_CONFIG: EditorConfig = {
   UDG_INITIAL_K: 1,
   UDG_LEVELS: 4,
-  UDG_TIME_LIMIT: 10,
+  UDG_TIME_LIMIT: 120,
   RANDOM_EDGE_PROB: 0.5,
   RANDOM_MAX_VERTICES: 60,
   DISK_RADIUS_FACTOR: 0.5,
