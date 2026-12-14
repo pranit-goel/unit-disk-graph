@@ -1,0 +1,6 @@
+[  2.563s] === SLSQP run started ===
+[  2.565s] imports done
+[  2.568s] -> restart 1 start positions
+[  2.581s] -> restart 1 minimize
+[  2.586s] -> restart 1 check
+[  2.587s] restart 1 done: iters=2 V=0.0e+00 ok=True

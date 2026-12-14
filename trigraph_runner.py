@@ -1,4 +1,4 @@
-"""Run trigraph_udg.py (or udg.py) on a networkx graph and get its output back."""
+"""Run the selected UDG solver on a connected NetworkX graph."""
 import os
 import subprocess
 import sys
@@ -8,7 +8,6 @@ import time
 import networkx as nx
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-#PROGRAM = os.path.join(HERE, "trigraph_udg.py")
 OPTIMIZER = os.path.join(HERE, "slsqp_udg.py")
 
 
@@ -19,7 +18,7 @@ def run_trigraph(G, timeout=120, yes_seconds=2, program=OPTIMIZER):
     yes_seconds : time per granularity level spent looking for a UDG model
                   before the program starts trying to prove NOT UDG
                   (ignored by udg.py)
-    program     : script to run, PROGRAM (default) or OPTIMIZER
+    program     : solver script to run (SLSQP by default)
 
     Returns (verdict, seconds, output). verdict is "UDG", "NOT UDG",
     "INCONCLUSIVE" or "TIMEOUT". Vertex i in the output is sorted(G.nodes)[i-1].
@@ -41,6 +40,14 @@ def run_trigraph(G, timeout=120, yes_seconds=2, program=OPTIMIZER):
         # an interrupted search is never reported as an answer.
         env.pop("UDG_GLOBAL_SECONDS", None)
 
+        # Vercel may add runtime-installed packages to the parent function's
+        # sys.path without placing them in the child interpreter's defaults.
+        # Forward those paths so the SLSQP subprocess can import numpy/scipy.
+        inherited_paths = [path for path in sys.path if path]
+        inherited_paths.extend(
+            path for path in env.get("PYTHONPATH", "").split(os.pathsep) if path)
+        env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(inherited_paths))
+
         start = time.perf_counter()
         try:
             run = subprocess.run([sys.executable, program, path], env=env,
@@ -49,6 +56,12 @@ def run_trigraph(G, timeout=120, yes_seconds=2, program=OPTIMIZER):
         except subprocess.TimeoutExpired:
             return "TIMEOUT", time.perf_counter() - start, ""
         seconds = time.perf_counter() - start
+
+    # The child captures its own log output; forward it into Vercel's runtime
+    # logs when file logging falls back to stderr on its read-only filesystem.
+    if os.environ.get("VERCEL") and run.stderr:
+        sys.stderr.write(run.stderr)
+        sys.stderr.flush()
 
     if run.returncode != 0:
         raise RuntimeError("%s failed:\n%s" % (os.path.basename(program), run.stderr))

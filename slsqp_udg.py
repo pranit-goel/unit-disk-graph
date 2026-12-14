@@ -23,7 +23,7 @@ STEP = ["startup", time.perf_counter()]
 
 def set_step(name):
     STEP[0], STEP[1] = name, time.perf_counter()
-    #log("-> " + name)
+    log("-> " + name)
 
 def start_heartbeat(interval=0.2):
     def run():
@@ -37,8 +37,14 @@ LOG_PATH = os.environ.get("UDG_LOG") or os.path.join(
 
 
 def log(msg):
-    with open(LOG_PATH, "a", encoding="utf-8") as f:
-        f.write("[%7.3fs] %s\n" % (time.perf_counter() - T0, msg))
+    line = "[%7.3fs] %s\n" % (time.perf_counter() - T0, msg)
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        # Vercel's function filesystem is read-only; its runtime captures stderr.
+        sys.stderr.write(line)
+        sys.stderr.flush()
 
 def V_and_grad(z, I, J, is_edge, eps_min, edge_margin):
     P = z.reshape(-1, 2)
@@ -70,7 +76,7 @@ def check(P, I, J, is_edge):
 def solve(n, edges, eps_min=1e-3, bound=3.0, n_restarts=1000, edge_margin=1e-4,
           seed=None):
     """Vertices are 0..n-1. Returns an (n, 2) array of positions, or None."""
-    #log("imports done")
+    log("imports done")
     rng = np.random.default_rng(seed)
     G = nx.Graph()
     G.add_nodes_from(range(n))
@@ -95,7 +101,7 @@ def solve(n, edges, eps_min=1e-3, bound=3.0, n_restarts=1000, edge_margin=1e-4,
         print("saved restart", k + 1, "with", len(history), "points", flush=True)
         set_step("restart %d check" % (k + 1))
         ok = check(res.x.reshape(-1, 2), I, J, is_edge)
-        #log("restart %d done: iters=%d V=%.1e ok=%s" % (k + 1, res.nit, res.fun, ok))
+        log("restart %d done: iters=%d V=%.1e ok=%s" % (k + 1, res.nit, res.fun, ok))
         if ok:
             return res.x.reshape(-1, 2)
     return None
@@ -113,8 +119,8 @@ def main():
         sys.exit("usage: python udg.py graph.txt")
     n, edges = read_graph(sys.argv[1])
     seed = os.environ.get("UDG_SEED")
-    #log("=== SLSQP run started ===")
-    #start_heartbeat()
+    log("=== SLSQP run started ===")
+    start_heartbeat()
     P = solve(n, edges,
               seed=None if seed is None else int(seed))
 
